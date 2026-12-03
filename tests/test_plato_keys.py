@@ -789,3 +789,57 @@ def test_target_prefix_suffix_wrapping_and_gemma4_krea2_strip(tmp_path: Path) ->
     # Already-templated Gemma 4 prompt isn't double-wrapped
     already = "<|turn>user\nhi<turn|>\n<|turn>model\n"
     assert format_prompt_for_key(already, loaded) == already
+
+
+def _fake_folder_paths(models_dir: Path, extra: dict[str, list[str]]):
+    import types
+
+    mod = types.ModuleType("folder_paths")
+    mod.models_dir = str(models_dir)
+    mod.folder_names_and_paths = {k: (list(v), set()) for k, v in extra.items()}
+
+    def add_model_folder_path(name, path, is_default=False):
+        if name in mod.folder_names_and_paths:
+            mod.folder_names_and_paths[name][0].append(path)
+        else:
+            mod.folder_names_and_paths[name] = ([path], set())
+
+    mod.add_model_folder_path = add_model_folder_path
+    mod.get_folder_paths = lambda name: list(mod.folder_names_and_paths[name][0])
+    return mod
+
+
+def test_search_dirs_finds_extra_model_paths(tmp_path: Path, monkeypatch) -> None:
+    import sys
+
+    from plato_keys.format import discover_keys, search_dirs
+
+    comfy_models = tmp_path / "ComfyUI" / "models"
+    comfy_models.mkdir(parents=True)
+    # extra_model_paths.yaml tree; only `explicit` is listed under `plato_keys:`
+    extra_models = tmp_path / "Image Generation" / "models"
+    (extra_models / "checkpoints").mkdir(parents=True)
+    (extra_models / "plato_keys").mkdir()  # NOT listed in the yaml -> must not be scanned
+    explicit = tmp_path / "explicit_keys"
+    explicit.mkdir()
+    (explicit / "extra_key.safetensors").write_bytes(b"")
+
+    fake = _fake_folder_paths(
+        comfy_models,
+        {
+            "checkpoints": [str(comfy_models / "checkpoints"), str(extra_models / "checkpoints")],
+            "plato_keys": [str(explicit)],
+        },
+    )
+    monkeypatch.setitem(sys.modules, "folder_paths", fake)
+
+    dirs = search_dirs()
+    assert dirs[0] == explicit
+    assert comfy_models / "plato_keys" in dirs
+    assert extra_models / "plato_keys" not in dirs
+    assert len(dirs) == len(set(dirs))
+    assert "extra_key.safetensors" in discover_keys()
+
+    # Repeated calls don't keep re-registering the same folders
+    search_dirs()
+    assert len(fake.folder_names_and_paths["plato_keys"][0]) == 2

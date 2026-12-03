@@ -78,6 +78,15 @@ git clone https://github.com/Nynxz/ComfyUI-PlatoKeys
 
 Place `.safetensors` keys from [nynxz/PlatoKeys](https://huggingface.co/nynxz/PlatoKeys) into `ComfyUI/models/plato_keys/` (auto-registered via `folder_paths`).
 
+Using `extra_model_paths.yaml`? Add a `plato_keys:` line under your entry (relative to its `base_path`), then restart:
+
+```yaml
+my_models:
+  base_path: X:/Image Generation/
+  checkpoints: models/checkpoints
+  plato_keys: models/plato_keys
+```
+
 ## Nodes (`conditioning/plato keys`, ComfyUI V3)
 
 | Node | Inputs → Outputs | Purpose |
