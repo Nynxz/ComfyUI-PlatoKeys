@@ -398,22 +398,46 @@ def pack_keys_dir() -> Path:
     return Path(__file__).resolve().parent.parent / "keys"
 
 
+def _register_folder_paths() -> list[Path]:
+    """Register every PlatoKey directory with ComfyUI's `folder_paths` and return them in order.
+
+    Sources (merged, deduplicated):
+      1. `plato_keys:` entries from `extra_model_paths.yaml` (already registered by ComfyUI).
+      2. The default `ComfyUI/models/plato_keys/` — always included, even if (1) created the entry
+         (previously a yaml `plato_keys:` entry caused the default folder to be skipped).
+    """
+    import folder_paths
+
+    default_dir = os.path.join(folder_paths.models_dir, FOLDER_NAME)
+    try:
+        os.makedirs(default_dir, exist_ok=True)
+    except OSError:
+        pass
+
+    existing = (
+        folder_paths.folder_names_and_paths[FOLDER_NAME][0]
+        if FOLDER_NAME in folder_paths.folder_names_and_paths
+        else []
+    )
+
+    def norm(p: Any) -> str:
+        return os.path.normcase(os.path.normpath(str(p)))
+
+    if norm(default_dir) not in {norm(p) for p in existing}:
+        folder_paths.add_model_folder_path(FOLDER_NAME, default_dir)
+
+    return [Path(p) for p in folder_paths.get_folder_paths(FOLDER_NAME)]
+
+
 def search_dirs() -> list[Path]:
     """Ordered list of directories scanned for `.safetensors` PlatoKey files.
 
-    Checks `ComfyUI/models/plato_keys/` (registered via `folder_paths` when running inside ComfyUI)
-    first, followed by the pack's local `keys/` folder.
+    Inside ComfyUI this covers `ComfyUI/models/plato_keys/` plus any `plato_keys:` entries in
+    `extra_model_paths.yaml`. The pack's local `keys/` folder is always scanned last.
     """
     dirs: list[Path] = []
     try:
-        import folder_paths
-
-        if FOLDER_NAME not in folder_paths.folder_names_and_paths:
-            models_sub = os.path.join(folder_paths.models_dir, FOLDER_NAME)
-            os.makedirs(models_sub, exist_ok=True)
-            folder_paths.add_model_folder_path(FOLDER_NAME, models_sub)
-        for p in folder_paths.get_folder_paths(FOLDER_NAME):
-            path_obj = Path(p)
+        for path_obj in _register_folder_paths():
             if path_obj not in dirs:
                 dirs.append(path_obj)
     except ImportError:
